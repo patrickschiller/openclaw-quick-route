@@ -1,0 +1,66 @@
+{
+  "name": "@patrickschiller/openclaw-quick-route",
+  "version": "0.1.0",
+  "description": "Opt-in, conservative bilingual fact-question routing for dedicated OpenClaw agents",
+  "type": "module",
+  "license": "MIT",
+  "main": "./index.js",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    }
+  },
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "classifier.js",
+    "routing.js",
+    "openclaw.plugin.json",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test",
+    "pack:check": "npm pack --dry-run --ignore-scripts"
+  },
+  "engines": {
+    "node": ">=24.16.0 <25 || >=26.1.0"
+  },
+  "peerDependencies": {
+    "openclaw": "2026.12.7"
+  },
+  "peerDependenciesMeta": {
+    "openclaw": {
+      "optional": true
+    }
+  },
+  "openclaw": {
+    "extensions": [
+      "./index.js"
+    ],
+    "compat": {
+      "pluginApi": ">=2026.12.7"
+    },
+    "build": {
+      "openclawVersion": "2026.12.7"
+    },
+    "install": {
+      "clawhubSpec": "clawhub:@patrickschiller/openclaw-quick-route",
+      "minHostVersion": ">=2026.12.7"
+    }
+  },
+  "keywords": [
+    "openclaw",
+    "openclaw-plugin",
+    "routing"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/patrickschiller/openclaw-quick-route.git"
+  },
+  "bugs": {
+    "url": "https://github.com/patrickschiller/openclaw-quick-route/issues"
+  }
+}
