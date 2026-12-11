@@ -1,7 +1,7 @@
 {
   "id": "quick-route",
   "name": "Quick Route",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Opt-in conservative routing. Dedicated agents only; never the main workflow.",
   "activation": {
     "onStartup": true
@@ -71,6 +71,14 @@
         },
         "description": "Must use the same provider as base and a different model. Otherwise routing is disabled."
       }
+    }
+  },
+  "uiHints": {
+    "base": {
+      "presentation": "model-reference"
+    },
+    "fast": {
+      "presentation": "model-reference"
     }
   }
 }

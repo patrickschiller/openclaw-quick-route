@@ -110,6 +110,30 @@ Start with OpenClaw 2026.12.7 and the Node version required by your host. Valida
 
 Do not copy this example onto your normal main-agent setup.
 
+## Config picker hints (since 0.2.0)
+
+The manifest carries additive UI hints:
+
+```json
+{
+  "uiHints": {
+    "base": { "presentation": "model-reference" },
+    "fast": { "presentation": "model-reference" }
+  }
+}
+```
+
+- A **supporting host build** (a core release with `model-reference` config-UI
+  support; not included in OpenClaw 2026.12.7) renders the existing
+  ModelPicker for `base` and `fast` instead of raw object fields. Each picker
+  selection saves the atomic `{provider, model}` pair in one config write.
+- On **older hosts** the hint is ignored during manifest normalization and the
+  fields fall back to plain objects: enter `provider` and `model` **manually**,
+  exactly as in 0.1.0. Installation, registration, and routing are unaffected.
+- **No routing or `configSchema` change**: the hints are UI-only metadata.
+  The plugin still registers only `before_model_resolve`, and the validated
+  config shape is byte-identical to 0.1.0.
+
 ## Explicit model choice and hook limits
 
 The public hook receives a prompt, optional attachment metadata, and effective

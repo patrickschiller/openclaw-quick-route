@@ -103,3 +103,14 @@ test('package, manifest, entry and published declaration paths agree', () => {
   assert.match(readFileSync(new URL('../index.d.ts',import.meta.url),'utf8'), /openclaw\/plugin-sdk\/plugin-entry/);
   for (const file of pkg.files) assert.ok(readFileSync(new URL(`../${file}`,import.meta.url)).length > 0);
 });
+test('manifest declares additive model-reference uiHints for base and fast only', () => {
+  const manifest = JSON.parse(readFileSync(new URL('../openclaw.plugin.json',import.meta.url)));
+  assert.deepEqual(manifest.uiHints, {
+    base: { presentation: 'model-reference' },
+    fast: { presentation: 'model-reference' },
+  });
+  // Hints are UI-only metadata; the routing configSchema itself is unchanged.
+  assert.deepEqual(Object.keys(manifest.configSchema.properties).sort(), ['agents', 'base', 'fast']);
+  assert.equal(manifest.configSchema.properties.base.additionalProperties, false);
+  assert.equal(manifest.configSchema.properties.fast.additionalProperties, false);
+});

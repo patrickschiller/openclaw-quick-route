@@ -1,4 +1,34 @@
-# Verification — 2026-12-10
+# Verification — 2026-12-11 (0.2.0)
+
+Additive change over 0.1.0: manifest `uiHints.base`/`uiHints.fast` with
+`presentation: "model-reference"`; version bumps only. `routing.js`,
+`classifier.js`, and the `configSchema` are byte-identical to 0.1.0.
+
+- Node 26.15.0: `npm test` passed (103 tests, including the new uiHints
+  assertion).
+- `npm pack --ignore-scripts`: `@patrickschiller/openclaw-quick-route@0.2.0`,
+  eight files, 8.3 kB packed. sha256
+  `2a7f982289b60387b9c08126b6b7277a64cb8e789cdf37c64b33a3766b2e5ace`.
+  ClawHub Plugin Inspector (clawhub 0.27.0, offline) on the unpacked package:
+  PASS, 0 breakages, 0 warnings, no findings.
+- OpenClaw 2026.12.7 (717efdc), isolated disposable state/config with a
+  synthetic loopback provider: installed the exact archive via `npm-pack:`
+  (host required `--force` after source review). Runtime inspection showed
+  v0.2.0 loaded with `before_model_resolve`. Real embedded agent turns checked
+  the provider-request model and the reply: DE/EN facts routed to fast,
+  complex/unlisted/explicit cases used base/base and the explicit model,
+  and an injected HTTP 429 on fast recovered on base (host retried fast 16
+  times before failover; the 0.1.0 harness failed over after 3 — recovery
+  boundary identical, retry count is host-timing-dependent).
+- On this older host the `model-reference` presentation is stripped during
+  manifest normalization (only `phone-number` survives): no picker, `base`/`fast`
+  stay plain objects for manual entry. A supporting host build with
+  `model-reference` config-UI support is required for the ModelPicker; until
+  then, configure manually. No live supporting-core run was possible in this
+  session (worktree not built; read-only); the picker contract was verified
+  against the read-only core source instead.
+
+# Verification — 2026-12-10 (0.1.0)
 
 - Node 26.12.1: `npm test` passed (102 tests).
 - `npm pack --ignore-scripts`: eight files, no runtime dependencies. ClawHub's
