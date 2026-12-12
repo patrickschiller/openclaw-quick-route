@@ -9,7 +9,7 @@ workflow**, coding agent, autonomous assistant, or sensitive conversations. The
 literal agent ID `main` is refused; another name does not make a main workflow safe.
 Missing/empty `agents` means no routing, even if the plugin is enabled.
 
-## Behavior
+## Behavior (explicit mode)
 
 All gates must pass:
 
@@ -59,14 +59,88 @@ authorization/policy denials, terminal/delivered output, unavailable base, and e
 the host classifies as non-fallbackable may stop the turn. No retry loop, failure
 cache, or session state is maintained by this plugin. Test your provider’s fallback behavior before deployment.
 
+## Utility mode (since 0.3.0)
+
+Utility mode was verified on OpenClaw 2026.12.9. The 2026.12.7 baseline applies to explicit routing; use 2026.12.9 or later for utility mode.
+
+An opt-in alternative to the explicit `base`/`fast` pair. Set `"mode": "utility"`
+and omit `base`/`fast`:
+
+```json
+{
+  "plugins": {
+    "entries": {
+      "quick-route": {
+        "enabled": true,
+        "hooks": { "allowConversationAccess": true },
+        "config": { "agents": ["quick-facts"], "mode": "utility" }
+      }
+    }
+  }
+}
+```
+
+Eligible fact questions then route to each agent's **already-configured utility
+model** instead of a plugin-declared pair:
+
+1. The fast target resolves from the host config snapshot at registration:
+   `agents.entries.<agent>.utilityModel`, else `agents.defaults.utilityModel`.
+2. The turn must currently run on that agent's **configured primary model**
+   (`agents.entries.<agent>.model`, else `agents.defaults.model`). A manually
+   pinned or otherwise different effective model is always left alone; a pin
+   selecting the same pair as the configured primary is indistinguishable from
+   the default, as in explicit mode.
+3. Only unambiguous `provider/model` forms are supported: a plain string, or
+   `{ "primary": "provider/model", "fallbacks": [...] }` where the utility
+   `fallbacks` are ignored and recovery returns to the configured primary.
+   Unset (host-derived), empty string (explicitly disabled), bare aliases,
+   `@profile` suffixes, objects without a string `primary`, unknown object
+   keys, and `utility == primary` each disable routing for that agent
+   (fail closed). If no listed agent resolves, the router stays fully inert.
+   Unlike explicit mode, the utility model may live on another provider; the
+   host's utility configuration is authoritative.
+4. Every other gate is identical to explicit mode: explicit agent list,
+   user-only trigger, no job/provenance/taint/project/attachment, and the same
+   small fact-question classifier. No additional model call is added.
+
+To use low reasoning on the utility model without changing the primary model's
+default, set the utility model's per-agent thinking default. For example, merge
+this into the test agent's existing configuration:
+
+```json
+{
+  "agents": {
+    "entries": {
+      "quick-facts": {
+        "utilityModel": "provider/fast-model",
+        "models": { "provider/fast-model": { "params": { "thinking": "low" } } }
+      }
+    }
+  }
+}
+```
+
+Replace `provider/fast-model` with a configured model that supports `low`.
+OpenClaw owns reasoning resolution: inline, session, and agent-wide thinking
+settings take precedence. Quick Route does not modify any of them.
+
+The plugin reads only the `agents` model fields from the public `api.config`
+snapshot handed to it at registration. It reads no credentials, runtime state,
+or session stores, and it never writes configuration. Host model-config changes
+require a plugin reload to take effect. Legacy configs without `mode` behave
+exactly as before. `mode` accepts only `"utility"`; any other value (including
+`"explicit"`) disables the plugin.
+
 ## Installation and setup
 
 Start with OpenClaw 2026.12.7 and the Node version required by your host. Validate newer releases and each channel before enabling routing.
 
 1. Review the files and run `npm test` and `npm run pack:check` (no install needed).
 2. Create/select a dedicated disposable facts agent with no secrets, tools,
-   personal memory, projects, or important session history. Configure and verify
-   its actual base and fast models with the same provider. This plugin does not
+   personal memory, projects, or important session history. For explicit mode,
+   configure and verify its actual base and fast models with the same provider.
+   For utility mode, ensure the agent has an explicit `utilityModel` (see
+   [Utility mode](#utility-mode-since-030)). This plugin does not
    create agents, configure providers, or handle credentials.
 3. Install from ClawHub once the listing is available:
 

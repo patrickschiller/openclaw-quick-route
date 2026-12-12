@@ -109,8 +109,249 @@ test('manifest declares additive model-reference uiHints for base and fast only'
     base: { presentation: 'model-reference' },
     fast: { presentation: 'model-reference' },
   });
-  // Hints are UI-only metadata; the routing configSchema itself is unchanged.
-  assert.deepEqual(Object.keys(manifest.configSchema.properties).sort(), ['agents', 'base', 'fast']);
+  // Hints are UI-only metadata; the explicit-mode routing schemas are unchanged.
+  assert.deepEqual(Object.keys(manifest.configSchema.properties).sort(), ['agents', 'base', 'fast', 'mode']);
   assert.equal(manifest.configSchema.properties.base.additionalProperties, false);
   assert.equal(manifest.configSchema.properties.fast.additionalProperties, false);
+  const mode = manifest.configSchema.properties.mode;
+  assert.equal(mode.type, 'string');
+  assert.deepEqual(mode.enum, ['utility']);
+});
+
+// ---------------------------------------------------------------------------
+// Utility mode (opt-in `mode: "utility"`): fast answer = the agent's configured
+// utility model; manual-model safeguard = turn must be on the configured primary.
+// ---------------------------------------------------------------------------
+
+const utilityConfig = () => ({ agents: ['quick-facts'], mode: 'utility' });
+const utilityHost = () => ({
+  agents: {
+    defaults: { model: { primary: 'local/base' } },
+    entries: { 'quick-facts': { model: { primary: 'local/base' }, utilityModel: 'local/utility' } },
+  },
+});
+const utilityContext = () => ({ agentId: 'quick-facts', modelProviderId: 'local', modelId: 'base' });
+const utilityExpected = { providerOverride: 'local', modelOverride: 'utility', fallbacksOverride: ['local/base'] };
+
+test('utility mode routes simple facts to the configured utility model', () => {
+  assert.deepEqual(createRouter(utilityConfig(), utilityHost())(event(), utilityContext()), utilityExpected);
+});
+test('utility mode abstains for complex prompts (same classifier)', () => {
+  const route = createRouter(utilityConfig(), utilityHost());
+  for (const prompt of ['Explain photosynthesis in detail.', 'hello', 'What is the capital of France?']) {
+    assert.equal(route({ prompt }, utilityContext()), undefined);
+  }
+});
+test('utility mode manual-model safeguard: any other effective model abstains', () => {
+  const route = createRouter(utilityConfig(), utilityHost());
+  assert.equal(route(event(), { ...utilityContext(), modelId: 'manual' }), undefined);
+  assert.equal(route(event(), { ...utilityContext(), modelProviderId: 'other' }), undefined);
+  assert.equal(route(event(), { ...utilityContext(), modelId: 'utility' }), undefined);
+});
+test('utility mode inherits agents.defaults when the entry is absent; string forms work', () => {
+  const host = { agents: { defaults: { model: 'local/base', utilityModel: 'local/utility' } } };
+  assert.deepEqual(createRouter({ agents: ['quick-facts'], mode: 'utility' }, host)(event(), utilityContext()), utilityExpected);
+});
+test('utility mode per-agent utility wins; explicit empty string disables without inheriting', () => {
+  const host = {
+    agents: {
+      defaults: { model: 'local/base', utilityModel: 'local/default-utility' },
+      entries: { 'quick-facts': { utilityModel: 'local/utility' }, other: { utilityModel: '' } },
+    },
+  };
+  assert.deepEqual(
+    createRouter({ agents: ['quick-facts'], mode: 'utility' }, host)(event(), utilityContext()),
+    { providerOverride: 'local', modelOverride: 'utility', fallbacksOverride: ['local/base'] },
+  );
+  assert.equal(
+    createRouter({ agents: ['other'], mode: 'utility' }, host)(
+      event(),
+      { agentId: 'other', modelProviderId: 'local', modelId: 'base' },
+    ),
+    undefined,
+  );
+});
+test('utility mode accepts {primary, fallbacks} objects and ignores utility fallbacks', () => {
+  const host = {
+    agents: {
+      entries: {
+        'quick-facts': {
+          model: { primary: 'local/base', fallbacks: ['local/backup'] },
+          utilityModel: { primary: 'local/utility', fallbacks: ['local/utility2'] },
+        },
+      },
+    },
+  };
+  assert.deepEqual(createRouter(utilityConfig(), host)(event(), utilityContext()), utilityExpected);
+});
+test('utility mode keeps nested model ids (host first-slash parsing)', () => {
+  const host = {
+    agents: {
+      entries: {
+        'quick-facts': { model: 'openai/meta-llama/llama-3.3', utilityModel: 'openai/utility' },
+      },
+    },
+  };
+  assert.deepEqual(
+    createRouter({ agents: ['quick-facts'], mode: 'utility' }, host)(
+      event(),
+      { agentId: 'quick-facts', modelProviderId: 'openai', modelId: 'meta-llama/llama-3.3' },
+    ),
+    { providerOverride: 'openai', modelOverride: 'utility', fallbacksOverride: ['openai/meta-llama/llama-3.3'] },
+  );
+});
+test('utility mode trims surrounding whitespace like the host ref parser', () => {
+  const host = {
+    agents: { entries: { 'quick-facts': { model: ' local/base ', utilityModel: 'local/utility ' } } },
+  };
+  assert.deepEqual(createRouter(utilityConfig(), host)(event(), utilityContext()), utilityExpected);
+});
+test('utility mode abstains per agent when only some agents resolve', () => {
+  const host = {
+    agents: {
+      entries: {
+        'quick-facts': { model: 'local/base', utilityModel: 'local/utility' },
+        'no-utility': { model: 'local/base' },
+      },
+    },
+  };
+  const route = createRouter({ agents: ['quick-facts', 'no-utility'], mode: 'utility' }, host);
+  assert.deepEqual(route(event(), utilityContext()), utilityExpected);
+  assert.equal(route(event(), { agentId: 'no-utility', modelProviderId: 'local', modelId: 'base' }), undefined);
+});
+test('utility mode with no resolvable agent is inert', () => {
+  const route = createRouter(
+    { agents: ['no-utility'], mode: 'utility' },
+    { agents: { entries: { 'no-utility': { model: 'local/base' } } } },
+  );
+  assert.equal(route(event(), { agentId: 'no-utility', modelProviderId: 'local', modelId: 'base' }), undefined);
+});
+
+for (const cfg of [
+  { agents: ['quick-facts'], mode: 'explicit' },
+  { agents: ['quick-facts'], mode: 'UTILITY' },
+  { agents: ['quick-facts'], mode: 1 },
+  { agents: ['quick-facts'], mode: null },
+  { agents: ['quick-facts'], mode: true },
+  { agents: ['quick-facts'], mode: 'utility', base: { provider: 'local', model: 'base' } },
+  { agents: ['quick-facts'], mode: 'utility', fast: { provider: 'local', model: 'utility' } },
+  { agents: ['quick-facts'], mode: 'utility', extra: true },
+  { agents: [], mode: 'utility' },
+  { agents: ['main'], mode: 'utility' },
+  { agents: ['quick-facts', 'quick-facts'], mode: 'utility' },
+  { agents: 'quick-facts', mode: 'utility' },
+  { agents: ['*'], mode: 'utility' },
+  { mode: 'utility' },
+]) test(`utility invalid config ${JSON.stringify(cfg)}`, () => {
+  assert.equal(createRouter(cfg, utilityHost())(event(), utilityContext()), undefined);
+});
+
+for (const host of [
+  undefined, null, {}, { agents: undefined }, { agents: null }, { agents: [] },
+  { agents: { entries: null } }, { agents: { entries: [] } },
+  { agents: { entries: { 'quick-facts': null } } },
+  { agents: { entries: { 'quick-facts': 'local/utility' } } },
+  { agents: { defaults: null } }, { agents: { defaults: [] } },
+  { agents: { entries: { 'quick-facts': { model: 'local/base' } } } }, // utility unset -> derived, unknowable
+  { agents: { entries: { 'quick-facts': { utilityModel: 'local/utility' } } } }, // primary unset
+  { agents: { entries: { 'quick-facts': { model: 'local/base', utilityModel: '' } } } }, // disabled
+  { agents: { entries: { 'quick-facts': { model: 'local/base', utilityModel: 'utility' } } } }, // bare alias
+  { agents: { entries: { 'quick-facts': { model: 'local/base', utilityModel: 'local/utility@work' } } } }, // auth profile
+  { agents: { entries: { 'quick-facts': { model: 'local/base', utilityModel: '/utility' } } } }, // no provider
+  { agents: { entries: { 'quick-facts': { model: 'local/base', utilityModel: 'local/' } } } }, // no model
+  { agents: { entries: { 'quick-facts': { model: 'local/base', utilityModel: { fallbacks: ['local/x'] } } } } }, // object w/o primary
+  { agents: { entries: { 'quick-facts': { model: 'local/base', utilityModel: { primary: 'local/utility', extra: 1 } } } } }, // extra keys
+  { agents: { entries: { 'quick-facts': { model: 'local/base', utilityModel: { primary: 'local/utility', fallbacks: 'local/x' } } } } }, // fallbacks not an array
+  { agents: { entries: { 'quick-facts': { model: 'local/base', utilityModel: { primary: { nested: true } } } } } }, // nested primary
+  { agents: { entries: { 'quick-facts': { model: 'local/base', utilityModel: 'local/base' } } } }, // utility == primary
+  { agents: { entries: { 'quick-facts': { model: 'Local/base', utilityModel: 'local/utility' } } } }, // uppercase provider
+  { agents: { entries: { 'quick-facts': { model: 'local/base', utilityModel: 42 } } } }, // wrong type
+]) test(`utility unsupported host config ${JSON.stringify(host)?.slice(0, 130)}`, () => {
+  assert.equal(createRouter({ agents: ['quick-facts'], mode: 'utility' }, host)(event(), utilityContext()), undefined);
+});
+
+for (const delta of [
+  { agentId: undefined }, { agentId: 'main' }, { agentId: 'other' },
+  { modelProviderId: undefined }, { modelId: undefined },
+  { modelProviderId: 'other' }, { modelId: 'pinned' },
+  { trigger: 'cron' }, { trigger: 'heartbeat' }, { trigger: 'tool' }, { jobId: 'job' },
+  { inputProvenance: {} }, { activeProjectKeys: ['repo'] }, { activeProjectKeys: 'repo' },
+  { turnTainted: true }, { turnTainted: 'unknown' },
+]) test(`utility abstain context ${JSON.stringify(delta)}`, () => {
+  assert.equal(
+    createRouter(utilityConfig(), utilityHost())(event(), { ...utilityContext(), ...delta }),
+    undefined,
+  );
+});
+
+for (const attachments of [[{ kind: 'image' }], [{ kind: 'document' }], null, {}, 'file']) {
+  test(`utility attachment ${JSON.stringify(attachments)}`, () => {
+    assert.equal(
+      createRouter(utilityConfig(), utilityHost())({ ...event(), attachments }, utilityContext()),
+      undefined,
+    );
+  });
+}
+
+test('utility mode: empty metadata arrays and explicit user trigger remain eligible', () => {
+  assert.deepEqual(
+    createRouter(utilityConfig(), utilityHost())(
+      { ...event(), attachments: [] },
+      { ...utilityContext(), trigger: 'user', activeProjectKeys: [], turnTainted: false },
+    ),
+    utilityExpected,
+  );
+});
+test('utility mode missing event/context fail closed', () => {
+  const route = createRouter(utilityConfig(), utilityHost());
+  assert.equal(route(undefined, utilityContext()), undefined);
+  assert.equal(route(event(), undefined), undefined);
+});
+test('utility mode snapshots host config and returns fresh fallback arrays', () => {
+  const host = utilityHost();
+  const route = createRouter(utilityConfig(), host);
+  host.agents.defaults.model = 'local/mutated';
+  host.agents.entries['quick-facts'].utilityModel = 'local/mutated';
+  const first = route(event(), utilityContext());
+  first.fallbacksOverride.push('bad/model');
+  assert.deepEqual(route(event(), utilityContext()), utilityExpected);
+});
+test('utility mode does not mutate config, host config, event or context', () => {
+  const cfg = Object.freeze(utilityConfig());
+  const host = Object.freeze({
+    agents: Object.freeze({
+      entries: Object.freeze({
+        'quick-facts': Object.freeze({ model: Object.freeze({ primary: 'local/base' }), utilityModel: 'local/utility' }),
+      }),
+    }),
+  });
+  const e = Object.freeze(event());
+  const ctx = Object.freeze(utilityContext());
+  const before = JSON.stringify([cfg, host]);
+  assert.deepEqual(createRouter(cfg, host)(e, ctx), utilityExpected);
+  assert.equal(JSON.stringify([cfg, host]), before);
+});
+test('legacy routing ignores a host config snapshot', () => {
+  assert.deepEqual(createRouter(config(), utilityHost())(event(), context()), expected);
+});
+test('utility registration reads the public host config snapshot; never runtime/logger', () => {
+  const calls = [];
+  plugin.register(new Proxy(
+    { pluginConfig: utilityConfig(), config: utilityHost(), on(...args) { calls.push(args); } },
+    { get(target, key) { assert.ok(key === 'pluginConfig' || key === 'config' || key === 'on'); return target[key]; } },
+  ));
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][0], 'before_model_resolve');
+  assert.deepEqual(calls[0][1](event(), utilityContext()), utilityExpected);
+});
+test('explicit-mode registration never reads the host config snapshot', () => {
+  plugin.register(new Proxy(
+    { pluginConfig: config(), on() {} },
+    { get(target, key) { assert.ok(key === 'pluginConfig' || key === 'on'); return target[key]; } },
+  ));
+});
+test('utility registration without a host config snapshot is inert', () => {
+  let hook;
+  plugin.register({ pluginConfig: utilityConfig(), on(name, fn) { hook = fn; } });
+  assert.equal(hook(event(), utilityContext()), undefined);
 });

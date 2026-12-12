@@ -52,3 +52,18 @@ Additive change over 0.1.0: manifest `uiHints.base`/`uiHints.fast` with
 These checks cover the tested version and embedded path. They do not measure
 speed, cost, or accuracy, and do not certify every channel, external harness,
 model pin, or provider. See the README for the same-as-base pin limitation.
+
+## 0.3.0 utility mode (local test candidate)
+
+OpenClaw 2026.12.9 (1ffc7c2), isolated local agent runtime, dedicated `quick`
+agent, and a synthetic loopback OpenAI-compatible provider. Plugin loaded from
+the source checkout. The fixture recorded each completion request's model and
+`reasoning_effort`, not just the model reported in the assistant response.
+The utility model had per-agent `thinking: low`; the primary had `high`.
+
+- “Was ist eine Primzahl?”: one request, `fast` / `low`.
+- “Erkläre mir anhand von drei Beispielen, warum Primzahlen für Kryptografie wichtig sind.”: one request, `base` / `high`.
+- Same simple question with explicit CLI model `proof/manual`: one request, `manual` / `medium`.
+
+This proves the local agent path, not Apple Watch latency or behavior on every
+model provider. No live configuration changed.

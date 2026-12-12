@@ -1,7 +1,7 @@
 {
   "id": "quick-route",
   "name": "Quick Route",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Opt-in conservative routing. Dedicated agents only; never the main workflow.",
   "activation": {
     "onStartup": true
@@ -24,7 +24,12 @@
             "const": "main"
           }
         },
-        "description": "Explicit dedicated agent IDs. Missing or empty disables all routing."
+        "description": "Explicit dedicated agent IDs. Missing or empty disables all routing. In \"utility\" mode these agents must also configure a utility model in the host config."
+      },
+      "mode": {
+        "type": "string",
+        "enum": ["utility"],
+        "description": "Optional routing mode. Unset keeps the explicit base/fast pair routing. \"utility\" routes eligible fact questions to each opted-in agent's configured utility model (agents.entries.*.utilityModel, else agents.defaults.utilityModel) and only while the turn runs on that agent's configured primary model. base/fast must not be set in this mode. Absent, disabled, or ambiguous utility/primary configuration disables routing (fail closed)."
       },
       "base": {
         "type": "object",
