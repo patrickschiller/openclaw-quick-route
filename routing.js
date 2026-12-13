@@ -6,10 +6,8 @@ const isPlainObject = (value) => value !== null && typeof value === 'object' && 
 const providerId = (value) => typeof value === 'string' && /^[a-z0-9][a-z0-9_-]{0,63}$/u.test(value);
 const modelId = (value) => typeof value === 'string' && value.length <= 160 &&
   /^[A-Za-z0-9][A-Za-z0-9._:/-]*$/u.test(value);
-const pairValid = (value) => ownKeysOnly(value, ['provider', 'model']) &&
-  providerId(value.provider) && modelId(value.model);
 const agentIdValid = (value) => typeof value === 'string' &&
-  /^[a-z0-9][a-z0-9_-]{0,63}$/u.test(value) && value !== 'main';
+  /^[a-z0-9][a-z0-9_-]{0,63}$/u.test(value);
 
 /**
  * Parse a configured model setting into a concrete { provider, model } pair.
@@ -55,7 +53,7 @@ const resolveAgentModelRefs = (cfg, agentId) => {
   let entry;
   if (agents.entries !== undefined) {
     if (!isPlainObject(agents.entries)) return undefined;
-    if (Object.prototype.hasOwnProperty.call(agents.entries, agentId)) {
+    if (agentId !== undefined && Object.hasOwn(agents.entries, agentId)) {
       entry = agents.entries[agentId];
       if (!isPlainObject(entry)) return undefined;
     }
@@ -72,75 +70,25 @@ const resolveAgentModelRefs = (cfg, agentId) => {
   return { primary, utility };
 };
 
-/** Invalid/incomplete configuration fails closed, including callers bypassing schema validation. */
+/** Snapshot resolved settings only; never retain an event, prompt or context. */
 export function createRouter(config, hostConfig) {
-  // Optional mode discriminator. Absent `mode` keeps the legacy explicit base/fast
-  // routing below untouched; only the opt-in "utility" mode reads hostConfig.
-  const mode = isPlainObject(config) ? config.mode : undefined;
-  if (mode === 'utility') return createUtilityRouter(config, hostConfig);
-  if (mode !== undefined) return () => undefined; // Unknown mode fails closed.
-  if (!ownKeysOnly(config, ['agents', 'base', 'fast']) ||
-      !Array.isArray(config.agents) || config.agents.length === 0 || config.agents.length > 32 ||
-      !config.agents.every(agentIdValid) ||
-      new Set(config.agents).size !== config.agents.length ||
-      !pairValid(config.base) || !pairValid(config.fast) ||
-      config.base.provider !== config.fast.provider || config.base.model === config.fast.model) {
+  if ((config !== undefined && !ownKeysOnly(config, [])) || !isPlainObject(hostConfig)) {
     return () => undefined;
   }
-  // Snapshot only config; never retain an event, prompt, context or result.
-  const agents = new Set(config.agents);
-  const base = { ...config.base };
-  const fast = { ...config.fast };
-  return (event, context) => {
-    if (!event || !context || !agents.has(context.agentId) ||
-        context.modelProviderId !== base.provider || context.modelId !== base.model) return;
-    // Host omits trigger for some ordinary user paths. Known non-user paths abstain.
-    if (context.trigger !== undefined && context.trigger !== 'user') return;
-    if (context.jobId !== undefined || context.inputProvenance !== undefined ||
-        context.turnTainted === true || context.turnTainted === 'unknown') return;
-    if (context.activeProjectKeys !== undefined &&
-        (!Array.isArray(context.activeProjectKeys) || context.activeProjectKeys.length !== 0)) return;
-    if (event.attachments !== undefined &&
-        (!Array.isArray(event.attachments) || event.attachments.length !== 0)) return;
-    if (!isStandaloneFactQuestion(event.prompt)) return;
-    return {
-      providerOverride: fast.provider,
-      modelOverride: fast.model,
-      // Host-owned chain prevents re-routing the base recovery candidate back to fast.
-      // Intentionally replaces (not merges) configured fallbacks for routed turns only.
-      fallbacksOverride: [`${base.provider}/${base.model}`],
-    };
-  };
-}
-
-/**
- * Opt-in utility mode: simple fact questions route to each agent's configured utility
- * model (host config), never to a plugin-declared pair. Gates mirror the explicit mode
- * exactly, plus the manual-model safeguard: the current turn must still be running on
- * the agent's configured primary, so a user-pinned model is never overridden.
- */
-function createUtilityRouter(config, hostConfig) {
-  // base/fast alongside mode:"utility" is ambiguous; the schema and this check both refuse it.
-  if (!ownKeysOnly(config, ['agents', 'mode'])) return () => undefined;
-  if (!Array.isArray(config.agents) || config.agents.length === 0 || config.agents.length > 32 ||
-      !config.agents.every(agentIdValid) ||
-      new Set(config.agents).size !== config.agents.length) {
+  const agents = hostConfig.agents;
+  if (!isPlainObject(agents) ||
+      (agents.entries !== undefined && !isPlainObject(agents.entries))) {
     return () => undefined;
   }
-  // The host config snapshot is required; an unusable snapshot fails closed.
-  if (!isPlainObject(hostConfig)) return () => undefined;
-  // Snapshot resolved pairs at registration; never retain an event, prompt or context.
-  const agents = new Set(config.agents);
-  const resolved = new Map();
-  for (const agentId of config.agents) {
-    const refs = resolveAgentModelRefs(hostConfig, agentId);
-    if (refs) resolved.set(agentId, refs);
-  }
-  if (resolved.size === 0) return () => undefined;
+  const defaults = resolveAgentModelRefs(hostConfig);
+  const resolved = new Map(
+    Object.keys(agents.entries ?? {}).filter(agentIdValid)
+      .map((id) => [id, resolveAgentModelRefs(hostConfig, id)]),
+  );
   return (event, context) => {
-    if (!event || !context || !agents.has(context.agentId)) return;
-    const refs = resolved.get(context.agentId);
-    if (!refs) return; // This agent's utility/primary is absent or unsupported.
+    if (!event || !context || !agentIdValid(context.agentId)) return;
+    const refs = resolved.has(context.agentId) ? resolved.get(context.agentId) : defaults;
+    if (!refs) return;
     // Manual-model safeguard: route only while the turn is on the configured primary.
     if (context.modelProviderId !== refs.primary.provider ||
         context.modelId !== refs.primary.model) return;

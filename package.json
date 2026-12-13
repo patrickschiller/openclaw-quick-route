@@ -1,7 +1,7 @@
 {
   "name": "@patrickschiller/openclaw-quick-route",
-  "version": "0.3.2",
-  "description": "Opt-in, conservative bilingual fact-question routing for dedicated OpenClaw agents",
+  "version": "0.4.0",
+  "description": "Opt-in, conservative bilingual fact-question routing to OpenClaw utility models",
   "type": "module",
   "license": "MIT",
   "main": "./index.js",
@@ -30,7 +30,7 @@
     "node": ">=24.16.0 <25 || >=26.1.0"
   },
   "peerDependencies": {
-    "openclaw": "2026.12.7"
+    "openclaw": "2026.12.9"
   },
   "peerDependenciesMeta": {
     "openclaw": {
@@ -42,14 +42,14 @@
       "./index.js"
     ],
     "compat": {
-      "pluginApi": ">=2026.12.7"
+      "pluginApi": ">=2026.12.9"
     },
     "build": {
-      "openclawVersion": "2026.12.7"
+      "openclawVersion": "2026.12.9"
     },
     "install": {
       "clawhubSpec": "clawhub:@patrickschiller/openclaw-quick-route",
-      "minHostVersion": ">=2026.12.7"
+      "minHostVersion": ">=2026.12.9"
     }
   },
   "keywords": [

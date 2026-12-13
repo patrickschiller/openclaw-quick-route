@@ -79,3 +79,16 @@ model provider. No live configuration changed.
   registration alone do not pick an agent or establish a routed turn.
   No interactive UI, live Gateway configuration, or App turn was tested here.
 - `npm test`: 183 passed. Package dry run: 9 files.
+
+## 0.4.0 — utility-only (local candidate)
+
+- OpenClaw 2026.12.10 (0f68edc), isolated embedded runtime with a
+  synthetic loopback provider, loading the plugin from the source checkout.
+  The plugin was enabled with conversation-read consent and no plugin
+  routing config. Both agents inherited the configured default utility.
+- Observed provider requests and matching replies: `main` + “Wie schnell
+  ist das Licht?” → utility; `quick` + “Was ist eine Primzahl?” → utility;
+  `main` + “Wie groß ist die Erde?” → primary.
+- `npm test`: 129 passed. `npm run pack:check`: 9 files.
+- This verifies the embedded path only. No dashboard/Codex turn or
+  production gateway change was part of this test.
