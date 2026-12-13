@@ -1,6 +1,6 @@
 {
   "name": "@patrickschiller/openclaw-quick-route",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Opt-in, conservative bilingual fact-question routing for dedicated OpenClaw agents",
   "type": "module",
   "license": "MIT",

@@ -103,6 +103,11 @@ test('package, manifest, entry and published declaration paths agree', () => {
   assert.match(readFileSync(new URL('../index.d.ts',import.meta.url),'utf8'), /openclaw\/plugin-sdk\/plugin-entry/);
   for (const file of pkg.files) assert.ok(readFileSync(new URL(`../${file}`,import.meta.url)).length > 0);
 });
+test('manifest requests only read conversation access for the routing hook', () => {
+  const manifest = JSON.parse(readFileSync(new URL('../openclaw.plugin.json',import.meta.url)));
+  assert.deepEqual(manifest.contracts, { conversationAccess: ['read'] });
+});
+
 test('manifest declares additive model-reference uiHints for base and fast only', () => {
   const manifest = JSON.parse(readFileSync(new URL('../openclaw.plugin.json',import.meta.url)));
   assert.deepEqual(manifest.uiHints, {

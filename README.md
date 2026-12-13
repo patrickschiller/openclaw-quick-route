@@ -3,11 +3,106 @@
 An **experimental external community plugin**, not an official OpenClaw component.
 Zero runtime dependencies and no additional model call. Maintained by [Patrick Schiller](https://github.com/patrickschiller).
 
-Quick Route offers a deliberately tiny English/German fact-question router for
-**explicitly named, dedicated, low-risk agents**. It is **not intended for your main
-workflow**, coding agent, autonomous assistant, or sensitive conversations. The
-literal agent ID `main` is refused; another name does not make a main workflow safe.
-Missing/empty `agents` means no routing, even if the plugin is enabled.
+Quick Route sends a small allowlist of English and German fact questions to a
+faster model on dedicated agents. **Installing or loading the plugin does not
+make it operational.** Complete the opt-in below, then check which model actually
+served a test turn.
+
+## Install and activate routing
+
+Use OpenClaw 2026.12.7 as the tested baseline for explicit routing, or 2026.12.9
+for [Utility mode](#utility-mode-since-030), with a Node version supported by
+your host and this package. Recheck routing on newer hosts.
+
+1. **Prepare a dedicated facts agent.** Use a disposable agent such as
+   `quick-facts`, with no tools, secrets, personal memory, projects, or important
+   history. This release refuses the literal agent ID `main`; renaming your main
+   workflow does not make it safe. The plugin does not create agents, configure
+   providers, or handle credentials.
+2. **Install the package.** If the ClawHub listing is available, use:
+
+   ```sh
+   openclaw plugins install clawhub:@patrickschiller/openclaw-quick-route
+   ```
+
+   For a reviewed local checkout, run `npm test` and `npm run pack:check`, then use
+   `openclaw plugins install --link /absolute/path/to/openclaw-quick-route`.
+   Packages declaring `contracts.conversationAccess: ["read"]` request read
+   access in the OpenClaw capability review. Review the
+   [privacy implications](#threat-and-privacy-model) before approving. The
+   installer's permission review does not choose agents or models for you.
+3. **Configure routing for your chosen agent.** On hosts supporting manifest
+   consent, approving the declared read capability is sufficient; an
+   explicitly denied hook remains denied. For packages without the declaration
+   (including 0.3.1), a trusted operator can approve conversation access using
+   `plugins.entries.quick-route.hooks.allowConversationAccess` separately.
+   The examples show this compatibility setting; omit the `hooks` field if
+   you already approved the declared capability. Merge the plugin entry into existing config;
+   do not replace unrelated settings. If using `plugins.allow`, preserve it
+   and include `quick-route` as required. Choose one mode:
+
+   - **Utility:** use the [Utility example](#utility-mode-since-030). Both the
+     configured primary and utility model must resolve to distinct concrete
+     `provider/model` references. Do not set plugin `base` or `fast`. Quick Route
+     does not set Thinking; see the [Thinking caveat](#thinking-in-utility-mode).
+   - **Explicit Base/Fast:** leave `mode` unset. Set `base` to the agent's
+     actual default provider/model pair and `fast` to a different configured
+     model on the same provider. Replace the illustrative IDs below with
+     resolved IDs, not aliases. See [config picker hints](#config-picker-hints-since-020)
+     for hosts that support the ModelPicker and for manual entry.
+
+   ```json
+   {
+     "plugins": {
+       "entries": {
+         "quick-route": {
+           "enabled": true,
+           "hooks": { "allowConversationAccess": true },
+           "config": {
+             "agents": ["quick-facts"],
+             "base": { "provider": "local", "model": "your-base-model" },
+             "fast": { "provider": "local", "model": "your-fast-model" }
+           }
+         }
+       }
+     }
+   }
+   ```
+
+   Keep `agents: []` until ready to test, then list the dedicated agent's exact
+   ID. Apply changes through the host's supported reload process.
+   Run `openclaw plugins doctor` to check load issues; a healthy load is not
+   evidence that any turn routed.
+
+### Loaded but not routing?
+
+Check that the host applied the configuration and permission, the exact agent
+ID is listed, and the turn starts on the configured primary/base (clear any
+different model pin). Check that both model references are valid for the
+selected mode. Then try the exact fact question below in a fresh conversation
+without attachments or project/job context. The host must invoke
+`before_model_resolve` with effective model IDs; some channels, locked model
+selections, or wrappers may cause the hook to be skipped or the router to
+abstain. Missing consent or hook context is not a reason to bypass policy.
+
+### Verify end to end in the App
+
+On the target App, host build, and harness, select the dedicated agent and open
+fresh, ordinary sessions using its default model. With routing enabled, send:
+
+1. **Positive:** `Was ist eine Primzahl?` → expect the configured Utility/Fast model.
+2. **Complex negative control:** `Erkläre mir anhand von drei Beispielen, warum Primzahlen für Kryptografie wichtig sind.`
+   → expect the configured primary/Base model.
+
+Check the actual provider/model used for **each turn** in trustworthy per-turn
+host/provider diagnostics (including any attempted model and fallback), without
+adding prompt logging. A model picker label, response text, or perceived
+latency does not establish which model served the turn. If that path does not
+expose trustworthy per-turn evidence, mark the App test **unverified**. The
+recorded [integration tests](#development-and-verification) used an isolated
+local runtime; they do not establish App support. Before relying on routing,
+also test each intended channel/harness for unlisted agents, explicit model
+choices, attachments, and provider fallback.
 
 ## Behavior (explicit mode)
 
@@ -103,6 +198,8 @@ model** instead of a plugin-declared pair:
    user-only trigger, no job/provenance/taint/project/attachment, and the same
    small fact-question classifier. No additional model call is added.
 
+### Thinking in Utility mode
+
 To use low reasoning on the utility model without changing the primary model's
 default, set the utility model's per-agent thinking default. For example, merge
 this into the test agent's existing configuration:
@@ -131,59 +228,6 @@ require a plugin reload to take effect. Legacy configs without `mode` behave
 exactly as before. `mode` accepts only `"utility"`; any other value (including
 `"explicit"`) disables the plugin.
 
-## Installation and setup
-
-Start with OpenClaw 2026.12.7 and the Node version required by your host. Validate newer releases and each channel before enabling routing.
-
-1. Review the files and run `npm test` and `npm run pack:check` (no install needed).
-2. Create/select a dedicated disposable facts agent with no secrets, tools,
-   personal memory, projects, or important session history. For explicit mode,
-   configure and verify its actual base and fast models with the same provider.
-   For utility mode, ensure the agent has an explicit `utilityModel` (see
-   [Utility mode](#utility-mode-since-030)). This plugin does not
-   create agents, configure providers, or handle credentials.
-3. Install from ClawHub once the listing is available:
-
-   ```sh
-   openclaw plugins install clawhub:@patrickschiller/openclaw-quick-route
-   ```
-
-   For local development, use `openclaw plugins install --link /absolute/path/to/openclaw-quick-route`.
-
-4. **Merge**, do not replace, this illustrative plugin entry into existing
-   OpenClaw config. Replace the model placeholders with actual resolved IDs.
-   If `plugins.allow` is already used, preserve it and add `quick-route` as needed.
-
-   ```json
-   {
-     "plugins": {
-       "entries": {
-         "quick-route": {
-           "enabled": true,
-           "hooks": { "allowConversationAccess": true },
-           "config": {
-             "agents": ["quick-facts"],
-             "base": { "provider": "local", "model": "your-base-model" },
-             "fast": { "provider": "local", "model": "your-fast-model" }
-           }
-         }
-       }
-     }
-   }
-   ```
-
-   Conversation-hook consent is required by the inspected host. Missing permission
-   is not a reason to bypass policy. Leave `agents: []` until validation is ready.
-   Follow the host's supported reload process and inspect `openclaw plugins doctor`.
-
-5. In isolated runtime validation, check positive EN/DE questions, all abstentions,
-   unlisted agents, explicit model choices (including same-base), missing hook
-   context, attachment channels, and a fast failure followed by the base. Verify
-   routing from host diagnostics without introducing prompt logging. Test each
-   harness/channel you plan to use; not all runtimes expose the same hook metadata.
-
-Do not copy this example onto your normal main-agent setup.
-
 ## Config picker hints (since 0.2.0)
 
 The manifest carries additive UI hints:
@@ -204,9 +248,8 @@ The manifest carries additive UI hints:
 - On **older hosts** the hint is ignored during manifest normalization and the
   fields fall back to plain objects: enter `provider` and `model` **manually**,
   exactly as in 0.1.0. Installation, registration, and routing are unaffected.
-- **No routing or `configSchema` change**: the hints are UI-only metadata.
-  The plugin still registers only `before_model_resolve`, and the validated
-  config shape is byte-identical to 0.1.0.
+- The hints only affect presentation; they do not configure an agent, grant
+  consent, or change routing.
 
 ## Explicit model choice and hook limits
 
@@ -273,7 +316,13 @@ config validation and snapshots, fresh results, public registration, and package
 metadata. They do not simulate actual provider success/failure or assert that a
 mock is runtime validation. There is no performance/cost/quality benchmark yet.
 
-The pack dry run checks the intended publish contents without publishing. See [verification](https://github.com/patrickschiller/openclaw-quick-route/blob/main/VERIFICATION.md) in the source repository for integration coverage.
+The pack dry run checks the intended publish contents without publishing.
+The [verification record](https://github.com/patrickschiller/openclaw-quick-route/blob/main/VERIFICATION.md)
+documents embedded explicit routing and fallback on OpenClaw 2026.12.7 and
+Utility routing on 2026.12.9 using synthetic loopback providers. The Utility
+fixture captured the actual request model and reasoning level for simple,
+complex, and explicitly pinned turns. That evidence covers the tested local
+paths, not the App, Apple Watch, all providers, or newer host builds.
 
 ## Disable / uninstall
 

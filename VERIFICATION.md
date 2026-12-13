@@ -67,3 +67,15 @@ The utility model had per-agent `thinking: low`; the primary had `high`.
 
 This proves the local agent path, not Apple Watch latency or behavior on every
 model provider. No live configuration changed.
+
+## 0.3.2 — installation consent
+
+- OpenClaw 2026.12.10 (0f68edc), Node 26.15.0, isolated state/config. Tested
+  the locally packed 0.3.2 archive, not the published 0.3.1 archive.
+- With no capability consent the noninteractive install refused the archive.
+  With explicit acceptance it installed, and runtime inspection reported
+  `before_model_resolve` with no explicit `hooks.allowConversationAccess` override.
+- The install left the plugin's routing config empty: consent and hook
+  registration alone do not pick an agent or establish a routed turn.
+  No interactive UI, live Gateway configuration, or App turn was tested here.
+- `npm test`: 183 passed. Package dry run: 9 files.

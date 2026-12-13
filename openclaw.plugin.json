@@ -1,8 +1,11 @@
 {
   "id": "quick-route",
   "name": "Quick Route",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Opt-in conservative routing. Dedicated agents only; never the main workflow.",
+  "contracts": {
+    "conversationAccess": ["read"]
+  },
   "activation": {
     "onStartup": true
   },
