@@ -1,6 +1,6 @@
 {
   "name": "@patrickschiller/openclaw-quick-route",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Opt-in, conservative bilingual fact-question routing to OpenClaw utility models",
   "type": "module",
   "license": "MIT",
@@ -24,6 +24,7 @@
   ],
   "scripts": {
     "test": "node --test",
+    "test:gateway": "node scripts/verify-gateway.mjs",
     "pack:check": "npm pack --dry-run --ignore-scripts"
   },
   "engines": {

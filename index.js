@@ -6,7 +6,17 @@ const plugin = {
   name: 'Quick Route',
   description: 'Conservative fact-question routing for configured OpenClaw utility models.',
   register(api) {
-    api.on('before_model_resolve', createRouter(api.pluginConfig, api.config));
+    const runtimeConfig = api.runtime?.config;
+    const readConfig = typeof runtimeConfig?.current === 'function'
+      ? () => runtimeConfig.current()
+      : undefined;
+    const resolveWorkspace = (cfg, id, explicitPath) => {
+      const agent = api.runtime?.agent;
+      return typeof agent?.resolveAgentWorkspaceDir === 'function'
+        ? agent.resolveAgentWorkspaceDir(cfg, id)
+        : explicitPath;
+    };
+    api.on('before_model_resolve', createRouter(api.pluginConfig, api.config, readConfig, resolveWorkspace));
   },
 };
 export default plugin;

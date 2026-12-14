@@ -265,11 +265,11 @@ test('utility does not mutate config, host config, event or context', () => {
   assert.deepEqual(createRouter(cfg, host)(e, ctx), utilityExpected);
   assert.equal(JSON.stringify([cfg, host]), before);
 });
-test('utility registration reads the public host config snapshot; never runtime/logger', () => {
+test('utility registration falls back to the public registration snapshot on older hosts', () => {
   const calls = [];
   plugin.register(new Proxy(
     { pluginConfig: {}, config: utilityHost(), on(...args) { calls.push(args); } },
-    { get(target, key) { assert.ok(key === 'pluginConfig' || key === 'config' || key === 'on'); return target[key]; } },
+    { get(target, key) { assert.ok(key === 'pluginConfig' || key === 'config' || key === 'runtime' || key === 'on'); return target[key]; } },
   ));
   assert.equal(calls.length, 1);
   assert.equal(calls[0][0], 'before_model_resolve');
@@ -279,4 +279,38 @@ test('utility registration without a host config snapshot is inert', () => {
   let hook;
   plugin.register({ pluginConfig: {}, on(name, fn) { hook = fn; } });
   assert.equal(hook(event(), utilityContext()), undefined);
+});
+
+test('one registered hook picks up utility changes without reload', () => {
+  const snapshot = (utilityModel) => ({ agents: { defaults: { model: 'local/base', utilityModel } } });
+  let current = snapshot({ fallbacks: ['local/utility'] });
+  const context = { agentId: 'main', modelProviderId: 'local', modelId: 'base' };
+  const question = { prompt: 'Wie schnell ist das Licht?' };
+  let reads = 0;
+  let hook;
+  plugin.register({
+    config: current,
+    runtime: { config: { current() { reads++; return current; } } },
+    on(_name, fn) { hook = fn; },
+  });
+  assert.equal(reads, 0);
+  assert.equal(hook({ prompt: 'Wie groß ist das?' }, context), undefined);
+  assert.equal(reads, 0);
+  assert.equal(hook(question, context), undefined);
+  current = snapshot({ primary: 'local/utility' });
+  assert.deepEqual(hook(question, context), utilityExpected);
+  current = snapshot('remote/quick');
+  assert.deepEqual(hook(question, context), {
+    providerOverride: 'remote', modelOverride: 'quick', fallbacksOverride: ['local/base'],
+  });
+  assert.equal(hook(question, { ...context, modelId: 'manual' }), undefined);
+  current = snapshot('');
+  assert.equal(hook(question, context), undefined);
+});
+
+test('unavailable current snapshot never resurrects an obsolete utility choice', () => {
+  for (const readConfig of [() => undefined, () => { throw new Error('unavailable'); }]) {
+    const route = createRouter({}, utilityHost(), readConfig);
+    assert.equal(route(event(), utilityContext()), undefined);
+  }
 });

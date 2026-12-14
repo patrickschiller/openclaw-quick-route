@@ -1,6 +1,6 @@
 # Quick Route
 
-Quick Route sends narrowly defined German and English fact questions to the
+Quick Route sends narrowly defined German and English fact questions and simple calculations to the
 agent’s OpenClaw utility model. It applies to every eligible agent, including
 `main`. It does not change the default model for other turns.
 
@@ -40,7 +40,20 @@ Both models must be distinct, concrete `provider/model` references (or
 objects with `primary` and optional `fallbacks`). Bare aliases, implicit
 utility selection, and unsupported or missing configurations do not route.
 The utility model may use a different provider. Quick Route does not set
-the thinking level.
+the thinking level. On hosts that expose the current runtime configuration,
+Quick Route uses the latest applied model settings on the next eligible turn.
+Older hosts use the snapshot from plugin registration; reload Quick Route after
+changing either model on those hosts.
+
+### Upgrade from 0.4.0
+
+No new settings are needed. OpenClaw can report a Git repository even for a
+normal chat in the agent’s home workspace. Quick Route now accepts that case
+only on user turns when OpenClaw’s resolved agent workspace, the turn's workspace
+and its **only** local repository key agree exactly. If the host lacks a
+workspace resolver, only an explicit absolute per-agent workspace qualifies.
+A different or additional repository, a remote identity or a failed lookup
+keeps the normal model. Quick Route does not run Git or inspect the session store.
 
 ### Upgrade from 0.3.x
 
@@ -51,24 +64,34 @@ Check which agents inherit a global utility before enabling the new version.
 
 ### Verify in your chat
 
-Start a regular turn on the configured primary and ask **Wie schnell ist das
-Licht?** Check the actual per-turn model in the conversation history or at the
-provider. A faster response or a session model badge alone is not proof.
-Then check that an unlisted question or a different selected model stays on
-its normal model. Repeat on each channel and runtime you intend to use.
+In an ordinary chat on the configured primary, ask **Wie schnell ist das Licht?**
+Then ask **Erkläre die Herleitung mit drei Rechenbeispielen.** In that same chat
+ask **Wie groß ist die Erde?** Expect utility → primary → utility.
+Check the model of the actual assistant answer or the provider's request.
+The session badge, timing, title generation and model-change notifications
+such as `delivery-mirror` are not evidence of which model answered.
+Repeat on each channel and runtime you intend to use.
 
 ## Which questions route?
 
-The prompt must exactly match a small, fixed bilingual allowlist of fact
-questions after case folding and trimming outer ASCII spaces. Examples:
+Quick Route matches the entire question, including the final question mark,
+against bounded German and English patterns. Letter case and outer ASCII spaces
+do not matter. Supported topics include selected facts, one arithmetic operation
+on two non-negative integers (up to six digits each) and length or time conversions.
+Examples:
 
 - `Wie schnell ist das Licht?` / `What is the speed of light?`
-- `Wie viele Sekunden hat eine Minute?`
+- `Wie groß ist die Erde?` / `How big is the Moon?`
+- `Wie weit ist der Mond von der Erde entfernt?`
+- `Wie viel ist 17 mal 6?` / `What is 12 + 9?`
+- `Wie viele Meter sind 3 Kilometer?` / `How many minutes are in 2 hours?`
+- `Wie viele Sekunden hat eine Stunde?` / `How many seconds are in a day?`
 - `Was ist eine Primzahl?` / `What is a prime number?`
 
-See `classifier.js` for the full list. Even harmless questions not on the
-list, such as `Wie groß ist die Erde?`, are not routed. Quick Route also
-abstains for reported attachments, active projects, job/provenance metadata,
+See `classifier.js` for the full list. This is not a general short-text
+classifier. Follow-ups such as `Und der Mond?`, requests for explanations,
+and prompts with appended instructions stay on the selected model.
+Quick Route also abstains for reported attachments, other projects, job/provenance metadata,
 tainted inputs and known non-user triggers, and when the effective model
 does not match the configured primary.
 
@@ -76,8 +99,10 @@ does not match the configured primary.
 
 For routed turns the hook replaces the turn’s fallback list with the
 configured primary only. Unrouted turns keep the original fallback policy.
-OpenClaw decides whether a failure can fall back; Quick Route never starts
-a retry loop or changes persistent agent or session settings.
+OpenClaw decides whether a failure can fall back and how long to retry.
+For example, rate limits may delay recovery by several minutes. Routing
+selects a model, not a latency target. Quick Route never starts a retry loop
+or changes persistent agent or session settings.
 
 ## Explicit model choice and hook limits
 
@@ -108,9 +133,9 @@ triggers abstain. These limitations apply to every eligible agent, including `ma
 
 ## Threat and privacy model
 
-- Classifier/router perform only bounded local checks. No network, filesystem,
-  storage, telemetry, timers, environment reads, credential access, or prompt/call
-  logging. No prompt, conversation, result, or call counter is retained.
+- The classifier and router perform local checks using OpenClaw's configuration
+  and workspace APIs. The plugin does not make network or filesystem calls,
+  load credentials or log prompts. It stores no conversation, result or call counter.
 - Native plugins execute inside the Gateway and are not a security sandbox.
   Review the package before granting conversation access. Hook consent may expose
   the current prompt to the callback. There is no per-agent host isolation claim.
@@ -135,19 +160,25 @@ npm test
 npm run pack:check
 ```
 
-Tests use Node's built-in runner and synthetic data only: bilingual positives,
-negative/adversarial inputs, exact selection guards, agent inheritance, attachments,
-config validation and snapshots, fresh results, public registration, and package
-metadata. They do not simulate actual provider success/failure or assert that a
-mock is runtime validation. There is no performance/cost/quality benchmark yet.
+The unit tests use Node's built-in runner with synthetic inputs. For a separate
+end-to-end package check on a trusted local checkout with Git, npm and OpenClaw:
+
+```sh
+npm run test:gateway
+# Or pass the path to the host's JS entry:
+npm run test:gateway -- /path/to/openclaw.mjs
+```
+
+This opt-in test packs the current checkout and accepts its declared capabilities
+**only in a disposable profile**. It runs an isolated loopback Gateway with a
+synthetic provider and no real model keys. It matches each dashboard answer's
+run ID and unique provider receipt, including after a manual selection. It
+does not measure model quality or latency.
 
 The pack dry run checks the intended publish contents without publishing.
 The [verification record](https://github.com/patrickschiller/openclaw-quick-route/blob/main/VERIFICATION.md)
-documents embedded explicit routing and fallback on OpenClaw 2026.12.7 and
-Utility routing on 2026.12.9 using synthetic loopback providers. The Utility
-fixture captured the actual request model and reasoning level for simple,
-complex, and explicitly pinned turns. That evidence covers the tested local
-paths, not the App, Apple Watch, all providers, or newer host builds.
+documents the tested Gateway, embedded and Codex paths. The local fixtures
+do not test a production provider or the App's user interface.
 
 ## Disable / uninstall
 

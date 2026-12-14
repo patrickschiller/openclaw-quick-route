@@ -1,7 +1,7 @@
 {
   "id": "quick-route",
   "name": "Quick Route",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Conservative fact-question routing to each agent's OpenClaw utility model.",
   "contracts": {
     "conversationAccess": [

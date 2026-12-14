@@ -1,3 +1,4 @@
+import { isAbsolute } from 'node:path';
 import { isStandaloneFactQuestion } from './classifier.js';
 
 const ownKeysOnly = (value, keys) => value !== null && typeof value === 'object' &&
@@ -42,7 +43,7 @@ const parseModelRef = (value) => {
 
 /**
  * Read one agent's effective configured primary + utility model from the host config
- * snapshot (public `api.config`). Per-agent setting wins over `agents.defaults`; an
+ * snapshot. Per-agent setting wins over `agents.defaults`; an
  * explicitly empty utility string disables utility routing instead of inheriting.
  * Returns undefined (fail closed) when either side is absent or unsupported, or when
  * utility equals primary (routing would be a no-op that still replaces fallbacks).
@@ -67,40 +68,75 @@ const resolveAgentModelRefs = (cfg, agentId) => {
   const primary = parseModelRef(entry?.model ?? defaults?.model);
   if (!utility || !primary) return undefined;
   if (utility.provider === primary.provider && utility.model === primary.model) return undefined;
-  return { primary, utility };
+  // defaults.workspace can be the parent of an agent-specific workspace.
+  // Without a host resolver only an explicit per-agent path is unambiguous.
+  return { primary, utility, workspace: entry?.workspace };
 };
 
-/** Snapshot resolved settings only; never retain an event, prompt or context. */
-export function createRouter(config, hostConfig) {
-  if ((config !== undefined && !ownKeysOnly(config, [])) || !isPlainObject(hostConfig)) {
-    return () => undefined;
+// OpenClaw also reports a Git-initialized agent home as an active repository.
+// Only recognize its exact local key; never infer a home from a session name,
+// a path prefix, a remote repository identity, or a previous turn's project.
+function allowsWorkspace(context, explicitPath, cfg, resolveWorkspace) {
+  const keys = context.activeProjectKeys;
+  if (keys === undefined) return true;
+  if (!Array.isArray(keys)) return false;
+  if (keys.length === 0) return true;
+  if (keys.length !== 1 || context.trigger !== 'user' ||
+      typeof keys[0] !== 'string' || !keys[0].startsWith('path:')) return false;
+  let workspace;
+  try {
+    workspace = resolveWorkspace ? resolveWorkspace(cfg, context.agentId, explicitPath) : explicitPath;
+  } catch {
+    return false;
   }
-  const agents = hostConfig.agents;
-  if (!isPlainObject(agents) ||
-      (agents.entries !== undefined && !isPlainObject(agents.entries))) {
-    return () => undefined;
+  if (typeof workspace !== 'string' || !isAbsolute(workspace) ||
+      context.workspaceDir !== workspace) return false;
+  // Match OpenClaw's local project-key escaping, without decoding untrusted keys.
+  const key = workspace.replaceAll('%', '%25').replaceAll(';', '%3b')
+    .replaceAll('<', '%3c').replaceAll('>', '%3e').replaceAll('\r', '%0d').replaceAll('\n', '%0a');
+  return keys[0] === 'path:' + key;
+}
+
+/** Read the current snapshot when supported; older hosts use registration-time settings. */
+export function createRouter(config, hostConfig, readConfig, resolveWorkspace) {
+  if (config !== undefined && !ownKeysOnly(config, [])) return () => undefined;
+  let startupRefs;
+  if (!readConfig) {
+    const agents = hostConfig?.agents;
+    if (!isPlainObject(hostConfig) || !isPlainObject(agents) ||
+        (agents.entries !== undefined && !isPlainObject(agents.entries))) {
+      return () => undefined;
+    }
+    const defaults = resolveAgentModelRefs(hostConfig);
+    const resolved = new Map(
+      Object.keys(agents.entries ?? {}).filter(agentIdValid)
+        .map((id) => [id, resolveAgentModelRefs(hostConfig, id)]),
+    );
+    startupRefs = (id) => resolved.has(id) ? resolved.get(id) : defaults;
   }
-  const defaults = resolveAgentModelRefs(hostConfig);
-  const resolved = new Map(
-    Object.keys(agents.entries ?? {}).filter(agentIdValid)
-      .map((id) => [id, resolveAgentModelRefs(hostConfig, id)]),
-  );
   return (event, context) => {
     if (!event || !context || !agentIdValid(context.agentId)) return;
-    const refs = resolved.has(context.agentId) ? resolved.get(context.agentId) : defaults;
-    if (!refs) return;
-    // Manual-model safeguard: route only while the turn is on the configured primary.
-    if (context.modelProviderId !== refs.primary.provider ||
-        context.modelId !== refs.primary.model) return;
     // Host omits trigger for some ordinary user paths. Known non-user paths abstain.
     if (context.trigger !== undefined && context.trigger !== 'user') return;
     if (context.jobId !== undefined || context.inputProvenance !== undefined ||
         context.turnTainted === true || context.turnTainted === 'unknown') return;
-    if (context.activeProjectKeys !== undefined &&
-        (!Array.isArray(context.activeProjectKeys) || context.activeProjectKeys.length !== 0)) return;
     if (event.attachments !== undefined &&
         (!Array.isArray(event.attachments) || event.attachments.length !== 0)) return;
     if (!isStandaloneFactQuestion(event.prompt)) return;
+    let cfg = hostConfig;
+    if (readConfig) {
+      try {
+        cfg = readConfig();
+      } catch {
+        return;
+      }
+      if (!isPlainObject(cfg)) return;
+    }
+    const refs = startupRefs ? startupRefs(context.agentId) : resolveAgentModelRefs(cfg, context.agentId);
+    // Manual-model safeguard: route only while the turn is on the configured primary.
+    if (!refs || context.modelProviderId !== refs.primary.provider ||
+        context.modelId !== refs.primary.model) return;
+    if (!allowsWorkspace(context, refs.workspace, cfg, resolveWorkspace)) return;
     return {
       providerOverride: refs.utility.provider,
       modelOverride: refs.utility.model,

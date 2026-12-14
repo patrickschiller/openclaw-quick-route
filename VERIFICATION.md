@@ -92,3 +92,58 @@ model provider. No live configuration changed.
 - `npm test`: 129 passed. `npm run pack:check`: 9 files.
 - This verifies the embedded path only. No dashboard/Codex turn or
   production gateway change was part of this test.
+
+## Live configuration lookup (local fix candidate)
+
+- A registration-level Node test keeps one hook registered while the host
+  snapshot changes from a fallback-only utility to an explicit primary, then
+  to a different utility provider, then to disabled. The hook changes its
+  decision without re-registration and still respects manual model selection.
+- An absent or failing runtime snapshot does not revive the initial utility
+  choice. Hosts without the runtime config API still use the startup snapshot.
+- 131 tests passed; the package dry run passed. This is a regression test for
+  stale settings, not a successful live dashboard/Codex turn.
+
+## 0.4.1 — Git-backed dashboard workspaces (local candidate)
+
+- Node 26.12.1, OpenClaw 2026.12.10 (0f68edc). `npm test`: 156 passed.
+  The nine files in the local archive matched the checkout byte for byte.
+  Archive SHA-256: `b15bcf7307f1308d15045fd7f7fbf1a83641ea44c3ec27f5ea4dc29f71f3b60b`.
+  ClawHub 0.27.0 Plugin Inspector on the unpacked archive, static check
+  against the local 2026.12.10 installation: pass, 0 issues, 0 warnings.
+- Reproduction with the previous 0.4.0 build including live config lookup:
+  the same short question, agent and model settings routed to the utility
+  model in a plain directory but stayed on the primary after initializing
+  a Git repository there. A diagnostic hook in the isolated reproduction
+  observed zero vs. one active repository. No project was selected by the user.
+  The candidate accepts only a matching local home key on user turns.
+- `npm run test:gateway` installed the packaged plugin in a disposable profile
+  and sent real Gateway `chat.send` requests with dashboard session keys.
+  A local synthetic provider generated a distinct receipt for every request.
+  Seven checks matched the run ID, assistant model and receipt: five alternating
+  turns on `main`, an agent with its own utility and implicit workspace, and
+  a manually selected model. The latest status notice was not treated as an answer.
+- In an additional failure-injection test on the embedded path during development,
+  the host retried a persistent HTTP 429 on the utility model 15 times after
+  the first failure, then successfully recovered on the primary. In this run
+  the first and last 429 were about nine minutes apart. Retry timing is
+  host- and provider-dependent, not a guarantee or a plugin setting.
+- A separate isolated Gateway used the official Codex 2026.12.10 adapter and a
+  synthetic local stdio app-server, with no embedded fallback. Checked both
+  `turn/start` and the matching assistant reply. With 0.4.0 the light question
+  used `gpt-6.2-sol` in the Git-backed workspace. With 0.4.1 these five
+  consecutive turns in one new dashboard session used:
+  1. “Wie schnell ist das Licht?” → `gpt-5.6-luna`.
+  2. “Erkläre die Herleitung mit drei Rechenbeispielen.” → `gpt-6.2-sol`.
+  3. “Wie groß ist die Erde?” → `gpt-5.6-luna`.
+  4. “Und der Mond?” → `gpt-6.2-sol`.
+  5. “WIe groß ist der Mond?” → `gpt-5.6-luna`.
+- Same-chat upgrade check: installed the previous archive, asked the light
+  question, stopped the scratch Gateway, installed the 0.4.1 archive in its
+  place, started the same profile and asked the identical question under the
+  original dashboard key. The two completed answers in that history were
+  Sol → Luna, matching both Codex requests. The final clean comparison had
+  seven successful turns including the separate five-turn series.
+
+These are model-selection and package checks, not a deployment, a test of the
+production provider, a browser or iPhone UI test, or a latency benchmark.
