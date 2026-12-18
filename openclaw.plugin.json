@@ -1,8 +1,8 @@
 {
   "id": "quick-route",
   "name": "Quick Route",
-  "version": "0.4.1",
-  "description": "Conservative fact-question routing to each agent's OpenClaw utility model.",
+  "version": "1.0.0",
+  "description": "Local per-turn intent routing, project consent and content-free shadow diagnostics.",
   "contracts": {
     "conversationAccess": [
       "read"

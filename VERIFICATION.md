@@ -147,3 +147,45 @@ model provider. No live configuration changed.
 
 These are model-selection and package checks, not a deployment, a test of the
 production provider, a browser or iPhone UI test, or a latency benchmark.
+
+## 1.0.0 — Local intent routing (2026-12-18)
+
+- Node 26.12.1: `npm test` passed **454/454**, including all pre-existing
+  regression tests and 235 synthetic development examples. The latter are
+  regression coverage, not an independent estimate of accuracy. On a
+  separate exploratory set, 20/20 prompts marked for the selected model
+  stayed there; 11/16 labelled utility took the shortcut. The other five
+  stayed on the selected model, including compound or ambiguous requests.
+- `npm pack --ignore-scripts`: 13 files; each unpacked file matched its
+  source. Archive SHA-256:
+  `d06044c0e85c735912dda62def381e286208b3c3bc0f2cf05ff4b42b99480203`.
+  ClawHub 0.27.0 Plugin Inspector against OpenClaw 2026.12.15: both static
+  and runtime validation passed with no breakages, warnings or issues.
+  A TypeScript 6.0.3 strict NodeNext consumer compiled against the packaged
+  entry and the host SDK with `skipLibCheck`.
+- Isolated OpenClaw 2026.12.15 Gateway, synthetic loopback provider:
+  all seven previous Gateway checks passed. The new `test:package` check
+  installed this exact archive. **14** turns matched the run ID, assistant
+  model and a unique provider receipt; **nine** command checks passed.
+  These include shadow, auto, off, reset, manual override, project default,
+  denied and authorized grants, project work and revocation.
+- A separate injection rejected utility calls with HTTP 402
+  (`insufficient_quota`). Two rejected requests were observed, then a
+  matching primary receipt. OpenClaw owns retries; this count is not a
+  guarantee or a plugin policy.
+- Official Codex 2026.12.15 adapter with a synthetic local stdio app-server:
+  the requested `turn/start` model and the corresponding assistant receipt
+  agreed in one chat. “Längster Fluss der Welt?” → `gpt-5.6-luna`;
+  “Und wie lang ist er?” → `gpt-6.2-sol`; “Was bedeutet API?” → Luna;
+  a research comparison → Sol; an inline translation → Luna. With an
+  explicit manual `gpt-6.3-astra` selection, the river question stayed
+  on Astra. The manual selection required a mock account type for which
+  the test runtime accepted the model.
+- In a separate same-chat upgrade check, installed the verified 0.4.1
+  GitHub release archive, asked the river question, stopped the scratch
+  Gateway, installed 1.0.0 and asked it again with the original session
+  key. Both the requests and the two answers in history showed Sol → Luna.
+
+These tests cover packaging and routing, not live model output, real
+account entitlements, browser or mobile UI behavior, cost or latency.
+No production Gateway or real inference endpoint was used for these tests.

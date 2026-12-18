@@ -1,27 +1,68 @@
 # Quick Route
 
-Quick Route sends narrowly defined German and English fact questions and simple calculations to the
-agent’s OpenClaw utility model. It applies to every eligible agent, including
-`main`. It does not change the default model for other turns.
+**A local model router for OpenClaw.** Ask a short question in English or German,
+get an answer from your configured utility model. Ask a follow-up that depends
+on context, request a tool or start a more involved task, and Quick Route leaves
+the selected model in place. Each message gets its own decision.
 
-## Install and activate
+Quick Route 1.0 classifies the **kind of task**, not a list of supported facts.
+It makes no network requests and starts no second model call to classify a turn.
+It does not change your model picker, send its own replies or train on chats.
 
-Use OpenClaw 2026.12.9 or later and a supported Node version. Review the
-requested **read access to conversation content** when installing from
-[ClawHub](https://clawhub.ai/patrickschiller/plugins/openclaw-quick-route).
-OpenClaw needs this consent to make the current question available to the
-routing hook. Enable Quick Route in the plugin settings. **Enabling the plugin
-with a global utility model opts in all agents that inherit it.**
+## Quick start
 
-Set the primary and utility model in OpenClaw, not in Quick Route. For example,
-merge these settings into your existing config (replace the example model IDs):
+1. Install [Quick Route on ClawHub](https://clawhub.ai/patrickschiller/plugins/openclaw-quick-route)
+   on OpenClaw **2026.12.15 or later**. Review the conversation-read capability
+   and the `/quickroute` command, then enable the plugin.
+2. In your OpenClaw agent settings, choose a **primary** and a different,
+   explicit **utility model**. Use two models you trust with the **entire
+   conversation**, not just the current question. Check inherited settings
+   before enabling the plugin on a shared Gateway.
+3. In an ordinary chat, select the agent default, not a pinned alternative.
+   **Start with `/quickroute shadow`**. Ask the questions below, then check
+   `/quickroute status`. Shadow makes recommendations without changing a model.
+4. Send `/quickroute auto` to apply the recommendations. Check the actual
+   assistant answer's provider and model. The session badge, title generation,
+   timing and model-change notices are not evidence of which model answered.
+
+**Deutsch:** Wähle das Standardmodell des Agenten und hinterlege ein eigenes
+Utility-Modell. Teste zuerst mit `/quickroute shadow`, stelle eine Frage und
+prüfe `/quickroute status`. Mit `/quickroute auto` schaltest du den Wechsel ein.
+`/quickroute off` stoppt ihn in diesem Chat. Projektchats sind separat geschützt.
+
+### Try it in one chat
+
+| Input | Auto recommendation | Why |
+| --- | --- | --- |
+| Längster Fluss der Welt? | Utility | Standalone fact, no named topic needed |
+| Und wie lang ist er? | Selected | Needs the previous answer |
+| Was ist die Hauptstadt von Frankreich? | Utility | Standalone lookup |
+| Was bedeutet API? | Utility | Definition |
+| Wie viel ist 17 mal 6? | Utility | One arithmetic operation |
+| Convert 4 km to meters. | Utility | Compatible units |
+| Translate to German: Good morning. | Utility | Text is provided |
+| Formuliere höflicher: Bitte schick mir die Rechnung. | Utility | One inline rewrite |
+| Übersetze diesen Satz ins Englische. | Selected | No text to translate |
+| Compare the two rivers and cite sources. | Selected | Analysis and research |
+| Wie ist das Wetter in Stuttgart? | Selected | Needs current information |
+| Prüfe das Repository und behebe den Fehler. | Selected | Project work and tools |
+
+These are examples, not an exhaustive list. Routing says nothing about whether
+an answer is correct. Even a short factual question can have a disputed answer.
+
+## Models and upgrade
+
+The model picker and agent config remain the source of truth. Example only;
+**merge** into the existing configuration and substitute real model IDs:
 
 ```json
 {
   "agents": {
-    "defaults": {
-      "model": { "primary": "provider/primary-model" },
-      "utilityModel": "provider/utility-model"
+    "entries": {
+      "main": {
+        "model": { "primary": "provider/primary-model" },
+        "utilityModel": "provider/utility-model"
+      }
     }
   },
   "plugins": {
@@ -32,158 +73,149 @@ merge these settings into your existing config (replace the example model IDs):
 }
 ```
 
-An agent inherits the defaults unless its entry overrides `model` or
-`utilityModel` under `agents.entries.<agentId>`. To limit routing to specific
-agents, leave the global utility unset and set an explicit utility on those
-agents. An explicitly empty utility string disables routing for that agent.
-Both models must be distinct, concrete `provider/model` references (or
-objects with `primary` and optional `fallbacks`). Bare aliases, implicit
-utility selection, and unsupported or missing configurations do not route.
-The utility model may use a different provider. Quick Route does not set
-the thinking level. On hosts that expose the current runtime configuration,
-Quick Route uses the latest applied model settings on the next eligible turn.
-Older hosts use the snapshot from plugin registration; reload Quick Route after
-changing either model on those hosts.
+- Agent values override `agents.defaults.model` and `agents.defaults.utilityModel`.
+  A global utility opts in **every inheriting agent**. An explicit empty utility
+  string disables routing for that agent. No implicit utility is guessed.
+- Use concrete `provider/model` references, or `{ "primary": "provider/model" }`
+  with optional `fallbacks`. Missing, identical, alias-only or unsupported pairs
+  keep the selection. Normal chats can use different providers. Changing the
+  configured model pair is picked up on eligible turns via the host's current
+  configuration API. Older hook-only adapters use their registration snapshot.
+- From **0.4.x**, the default remains **auto** but the set of eligible inputs is
+  broader. Review trust boundaries before upgrading. No new plugin config fields
+  are needed; modes are chat commands. From 0.3.x or older, remove the previous
+  `base`, `fast`, `mode` and `agents` plugin settings and configure the host models.
+- A different manually selected model is always left alone. To use a particular
+  strong model as the primary, configure it on the agent instead of pinning it
+  in an individual chat. The hook cannot distinguish a same-as-default pin from
+  a default selection. The host may also skip the hook on locked turns.
 
-### Upgrade from 0.4.0
+## Controls
 
-No new settings are needed. OpenClaw can report a Git repository even for a
-normal chat in the agent’s home workspace. Quick Route now accepts that case
-only on user turns when OpenClaw’s resolved agent workspace, the turn's workspace
-and its **only** local repository key agree exactly. If the host lacks a
-workspace resolver, only an explicit absolute per-agent workspace qualifies.
-A different or additional repository, a remote identity or a failed lookup
-keeps the normal model. Quick Route does not run Git or inspect the session store.
+Use these commands in an established, authenticated chat. Commands are handled
+by the plugin, not by a model. The Gateway requires chat write access
+(`operator.write`, or authorized owner on a channel without Gateway scopes).
+Only an owner or `operator.admin` can set agent defaults or grant project access.
 
-### Upgrade from 0.3.x
+| Command | Effect |
+| --- | --- |
+| `/quickroute` or `/quickroute status` | Effective mode, last recommendation, reason, score where available, recent local counts |
+| `/quickroute shadow` | Keep the current model and fallbacks. Record a recommendation, not a second answer. |
+| `/quickroute auto` | Apply an eligible utility recommendation on this chat's next turns |
+| `/quickroute off` | Do not route or classify in this chat |
+| `/quickroute reset` | Remove this chat's preference and temporary project grant |
+| `/quickroute agent shadow` | Set the current agent's default to shadow; `auto`, `off` and `reset` work too |
+| `/quickroute project on` | Grant temporary access for the last eligible project in this chat |
+| `/quickroute project off` | Revoke this chat's project grant |
 
-Before upgrading, remove `plugins.entries.quick-route.config` (or replace it
-with an empty object). The old `base`, `fast`, `mode`, and `agents` keys are
-no longer accepted. Move your model choice to the OpenClaw agent settings.
-Check which agents inherit a global utility before enabling the new version.
+A chat preference wins over an agent default, then the built-in default
+(`auto`). Agent defaults are **not access controls**: disable the plugin or
+remove the utility setting to stop routing for everyone. Shadow logs fixed
+decision labels, not text. The counts measure recommendations, not saved
+tokens, cost or verified model responses. A host-skipped hook has no new
+decision to report. For example, `model-override` means the effective model
+differs from the primary; `model-pair` means no usable pair; `uncertain`,
+`context`, `complex` and `guarded` mean the classifier abstained.
 
-### Verify in your chat
+### Projects are protected by default
 
-In an ordinary chat on the configured primary, ask **Wie schnell ist das Licht?**
-Then ask **Erkläre die Herleitung mit drei Rechenbeispielen.** In that same chat
-ask **Wie groß ist die Erde?** Expect utility → primary → utility.
-Check the model of the actual assistant answer or the provider's request.
-The session badge, timing, title generation and model-change notifications
-such as `delivery-mirror` are not evidence of which model answered.
-Repeat on each channel and runtime you intend to use.
+A Git-initialized agent home is treated as an ordinary workspace only when the
+resolved home, turn directory and the single local project key agree exactly.
+An actual project is not automatically sent to a different model.
 
-## Which questions route?
+1. In a single project, use two model IDs on **the same provider**. Check their
+   endpoints, retention terms, workspace access and tool privileges. A provider
+   ID alone does not ensure the same service or privacy policy.
+2. Ask a standalone question on the configured primary. If status shows
+   `project-consent`, the project was protected and is eligible for a grant.
+3. **Only if the utility can receive the entire chat and project context**, an
+   admin can issue `/quickroute project on`. Try shadow before using auto.
+4. Revoke with `/quickroute project off`. The grant is in memory only, bound
+   to this chat, workspace, project identity and model pair. Changing any
+   of those invalidates the match. A restart, reload, eviction, 30 minutes
+   of inactivity, or turning the chat off clears the grant.
 
-Quick Route matches the entire question, including the final question mark,
-against bounded German and English patterns. Letter case and outer ASCII spaces
-do not matter. Supported topics include selected facts, one arithmetic operation
-on two non-negative integers (up to six digits each) and length or time conversions.
-Examples:
+A grant does not turn off other safeguards. Several active project identities,
+unknown or malformed project metadata, failed workspace resolution and
+cross-provider project requests do not qualify. The plugin cannot fix context
+the host did not report. Never grant access to a model you would not use
+directly in that project.
 
-- `Wie schnell ist das Licht?` / `What is the speed of light?`
-- `Wie groß ist die Erde?` / `How big is the Moon?`
-- `Wie weit ist der Mond von der Erde entfernt?`
-- `Wie viel ist 17 mal 6?` / `What is 12 + 9?`
-- `Wie viele Meter sind 3 Kilometer?` / `How many minutes are in 2 hours?`
-- `Wie viele Sekunden hat eine Stunde?` / `How many seconds are in a day?`
-- `Was ist eine Primzahl?` / `What is a prime number?`
+## How routing works
 
-See `classifier.js` for the full list. This is not a general short-text
-classifier. Follow-ups such as `Und der Mond?`, requests for explanations,
-and prompts with appended instructions stay on the selected model.
-Quick Route also abstains for reported attachments, other projects, job/provenance metadata,
-tainted inputs and known non-user triggers, and when the effective model
-does not match the configured primary.
+1. Reject non-user turns, jobs, reported attachments, provenance-bearing and
+   tainted turns. Check identity and read only explicit mode preferences.
+   A missing chat identity or failed preference lookup on the supported
+   Gateway leaves the selected model untouched.
+2. Bound and normalize the current input. Screen for mixed instructions,
+   context references, sensitive topics, tool work, current information,
+   links, markup and control characters. Parse arithmetic, well-defined unit
+   conversions, and short inline translations/rewrites locally.
+3. For open-ended fact and definition questions, encode English and German
+   words into a shared set of roles. Unseen names become subject slots.
+   Compare weighted role sequences and adjacent role pairs against a small
+   synthetic intent model using cosine similarity. Require both a minimum
+   score and a margin over negative examples. Scores are similarity indicators,
+   **not** calibrated probabilities. No embeddings service, downloaded model
+   weights, remote classifier or learned user profile is involved.
+4. Verify the effective model, configuration and workspace. In shadow, return
+   **no override**. In auto, return a per-turn provider/model selection and
+   only the configured primary as the recovery option. OpenClaw owns retries
+   and decides when a failure can fall back. All other turns retain the host's
+   original fallbacks. There is no guarantee of lower cost or latency.
 
-### Recovery
+Unknown-trigger connectors only get a narrower subset of complete standalone
+questions. The normal user path is not a catalogue of specific questions.
+The classifier is deliberately conservative, not a general language model:
+long or compound requests, implicit payloads and unusual phrasing may stay
+on the selected model. Use **off** where any incorrect switch is unacceptable.
 
-For routed turns the hook replaces the turn’s fallback list with the
-configured primary only. Unrouted turns keep the original fallback policy.
-OpenClaw decides whether a failure can fall back and how long to retry.
-For example, rate limits may delay recovery by several minutes. Routing
-selects a model, not a latency target. Quick Route never starts a retry loop
-or changes persistent agent or session settings.
+## Data handling and limitations
 
-## Explicit model choice and hook limits
-
-The public hook receives a prompt, optional attachment metadata, and effective
-model IDs. It does **not** expose whether those IDs came from a default, session
-pin, UI selection, inline directive, or override, nor a public selection-source
-priority contract. Quick Route never infers this from private session stores.
-
-- A different effective pair is always left alone.
-- A pin selecting the **same pair as the primary** is indistinguishable to this plugin
-  from the default, if the hook is invoked. It may therefore route that turn.
-- The inspected host skips this hook when its internal `modelSelectionLocked` is
-  true. This protects those host-locked paths; the field is not exposed here and
-  the plugin cannot guarantee that every explicit-selection path sets it.
-- No claim is made that Quick Route outranks or yields correctly to every other
-  routing plugin. Host hook merging chooses first defined fields separately by
-  priority; another plugin can produce a mixed model/provider/fallback result.
-  **Do not combine it with other model-routing hooks unless you have verified how their results combine.**
-
-No transcript is available in this hook phase. A standalone-looking question may
-still have hidden history, system instructions, attachments omitted by an adapter,
-or external context. The plugin cannot prove context independence or absence of
-all media. The inspected embedded adapter builds attachment metadata from images;
-other media depend on the caller. Strict template matching rejects wrapper text
-rather than stripping it, so some channels may never route. This is intentional.
-A missing trigger is accepted for ordinary host paths; all reported non-user
-triggers abstain. These limitations apply to every eligible agent, including `main`.
-
-## Threat and privacy model
-
-- The classifier and router perform local checks using OpenClaw's configuration
-  and workspace APIs. The plugin does not make network or filesystem calls,
-  load credentials or log prompts. It stores no conversation, result or call counter.
-- Native plugins execute inside the Gateway and are not a security sandbox.
-  Review the package before granting conversation access. Hook consent may expose
-  the current prompt to the callback. There is no per-agent host isolation claim.
-- **The host still sends its assembled conversation, not just the short question,
-  to the utility model.** It may use a different provider. Review both models,
-  their endpoints, and their retention and onward-routing policies.
-- Existing host logging, storage, billing, fallbacks and provider policies remain
-  host concerns. A cheap model can still produce wrong facts or invoke tools the
-  host exposes. This plugin does not remove tools or sanitize the conversation.
-- Whole-string allowlisting and bounded input avoid broad short-text heuristics
-  and unbounded regex behavior; they are not a prompt-injection defense or a
-  guarantee that a fact is safe in every context.
-
-## OpenClaw integration
-
-Quick Route uses the public [before_model_resolve hook](https://docs.openclaw.ai/plugins/hooks/prompt-and-session#prompt-and-model-hooks). It does not patch OpenClaw or change the configured default model.
+- The public [model hook](https://docs.openclaw.ai/plugins/hooks/prompt-and-session#prompt-and-model-hooks)
+  gets the current prompt, optional attachment metadata and runtime context.
+  It cannot read a full transcript at that phase or prove independence from
+  earlier messages. Adapter metadata can be incomplete. Do not mix multiple
+  model-routing hooks without testing how field-level overrides combine.
+- **OpenClaw can send assembled history, system instructions, files and project
+  context to the utility model.** Quick Route does not split, isolate or sanitize
+  that request. It does not remove tools. Classifier guards are not a security
+  boundary or a prompt-injection defense. Review both providers and host logging.
+- The plugin does not retain prompts, completions or credentials. Explicit
+  chat and agent **mode names** persist in OpenClaw's plugin-scoped keyed store
+  under hashed scope identifiers. Reset removes the corresponding preference.
+  These hashes are pseudonymous, not a guarantee of anonymity.
+- Recent counts, reason codes and project fingerprints are process-local,
+  bounded to 256 chats and expire on access after 30 minutes idle. Shadow
+  log entries have fixed tags, target, reason and optional intent/score only.
+  Host logs, command messages and their retention remain under host control.
+- There is **no automatic online training**. To improve decisions, reproduce
+  a misroute with synthetic examples rather than sharing a private transcript.
 
 ## Development and verification
+
+Node 24.16+ (24.x) or 26.1+, Git, npm and an installed OpenClaw host. No
+runtime npm dependencies besides the host. In a trusted checkout:
 
 ```sh
 npm test
 npm run pack:check
-```
-
-The unit tests use Node's built-in runner with synthetic inputs. For a separate
-end-to-end package check on a trusted local checkout with Git, npm and OpenClaw:
-
-```sh
-npm run test:gateway
-# Or pass the path to the host's JS entry:
 npm run test:gateway -- /path/to/openclaw.mjs
+npm pack --ignore-scripts
+npm run test:package -- ./patrickschiller-openclaw-quick-route-1.0.0.tgz /path/to/openclaw.mjs
 ```
 
-This opt-in test packs the current checkout and accepts its declared capabilities
-**only in a disposable profile**. It runs an isolated loopback Gateway with a
-synthetic provider and no real model keys. It matches each dashboard answer's
-run ID and unique provider receipt, including after a manual selection. It
-does not measure model quality or latency.
+Both opt-in Gateway checks use a synthetic loopback provider, temporary
+profiles and disposable credentials. They install **trusted local code** with
+conversation-read consent in those profiles. Do not run them on unknown
+packages. The package check exercises the supplied archive unchanged, compares
+run IDs, assistant models and unique provider receipts, and verifies mode,
+project and manual-selection behavior. See the [verification record](https://github.com/patrickschiller/openclaw-quick-route/blob/main/VERIFICATION.md).
 
-The pack dry run checks the intended publish contents without publishing.
-The [verification record](https://github.com/patrickschiller/openclaw-quick-route/blob/main/VERIFICATION.md)
-documents the tested Gateway, embedded and Codex paths. The local fixtures
-do not test a production provider or the App's user interface.
+## Disable or uninstall
 
-## Disable / uninstall
-
-To stop routing for all agents, disable the plugin and let the host apply config.
-To disable or uninstall from the CLI:
+Reset any saved preferences you no longer want before uninstalling. In
+OpenClaw, disable Quick Route for all agents or review the uninstall dry run:
 
 ```sh
 openclaw plugins disable quick-route
@@ -191,6 +223,4 @@ openclaw plugins uninstall quick-route --dry-run
 openclaw plugins uninstall quick-route --keep-files
 ```
 
-Review the uninstall dry run first; preserve unrelated config and the source
-checkout. The plugin has no data store or credentials to clean up. Existing
-in-flight turns may already hold a route; verify subsequent turns after reload.
+Let running turns finish and verify subsequent turns after the host reloads.

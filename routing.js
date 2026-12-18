@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { classifyIntent } from './intent.js';
 import { isAbsolute } from 'node:path';
 import { isStandaloneFactQuestion } from './classifier.js';
 
@@ -73,28 +75,33 @@ const resolveAgentModelRefs = (cfg, agentId) => {
   return { primary, utility, workspace: entry?.workspace };
 };
 
-// OpenClaw also reports a Git-initialized agent home as an active repository.
-// Only recognize its exact local key; never infer a home from a session name,
-// a path prefix, a remote repository identity, or a previous turn's project.
-function allowsWorkspace(context, explicitPath, cfg, resolveWorkspace) {
-  const keys = context.activeProjectKeys;
-  if (keys === undefined) return true;
-  if (!Array.isArray(keys)) return false;
-  if (keys.length === 0) return true;
-  if (keys.length !== 1 || context.trigger !== 'user' ||
-      typeof keys[0] !== 'string' || !keys[0].startsWith('path:')) return false;
+// An agent home may be a Git root. A separate project must be explicitly
+// approved for this chat, provider and pair. Do not retain the raw key or path.
+function workspacePolicy(ctx, explicitPath, cfg, resolveWorkspace, refs) {
+  const keys = ctx.activeProjectKeys;
+  if (keys === undefined || (Array.isArray(keys) && keys.length === 0)) {
+    // An explicitly different workspace is not an implicit home, even if a
+    // connector omitted project metadata. No identity means no opt-in.
+    if (explicitPath && ctx.workspaceDir && ctx.workspaceDir !== explicitPath) return;
+    return 'home';
+  }
+  if (!Array.isArray(keys) || keys.length !== 1 || ctx.trigger !== 'user' ||
+      typeof keys[0] !== 'string' || !keys[0].trim() || keys[0].length > 4096 ||
+      typeof ctx.workspaceDir !== 'string' || !isAbsolute(ctx.workspaceDir)) return;
   let workspace;
   try {
-    workspace = resolveWorkspace ? resolveWorkspace(cfg, context.agentId, explicitPath) : explicitPath;
+    workspace = resolveWorkspace ? resolveWorkspace(cfg, ctx.agentId, explicitPath) : explicitPath;
   } catch {
-    return false;
+    return;
   }
-  if (typeof workspace !== 'string' || !isAbsolute(workspace) ||
-      context.workspaceDir !== workspace) return false;
-  // Match OpenClaw's local project-key escaping, without decoding untrusted keys.
-  const key = workspace.replaceAll('%', '%25').replaceAll(';', '%3b')
+  if (typeof workspace !== 'string' || !isAbsolute(workspace)) return;
+  const homeKey = workspace.replaceAll('%', '%25').replaceAll(';', '%3b')
     .replaceAll('<', '%3c').replaceAll('>', '%3e').replaceAll('\r', '%0d').replaceAll('\n', '%0a');
-  return keys[0] === 'path:' + key;
+  if (ctx.workspaceDir === workspace && keys[0] === 'path:' + homeKey) return 'home';
+  if (refs.utility.provider !== refs.primary.provider || !ctx.sessionId || !ctx.sessionKey) return;
+  return createHash('sha256').update(JSON.stringify([
+    ctx.agentId, ctx.sessionKey, ctx.sessionId, ctx.workspaceDir, keys[0], refs.primary, refs.utility,
+  ])).digest('hex');
 }
 
 /** Read the current snapshot when supported; older hosts use registration-time settings. */
@@ -114,35 +121,49 @@ export function createRouter(config, hostConfig, readConfig, resolveWorkspace) {
     );
     startupRefs = (id) => resolved.has(id) ? resolved.get(id) : defaults;
   }
-  return (event, context) => {
-    if (!event || !context || !agentIdValid(context.agentId)) return;
-    // Host omits trigger for some ordinary user paths. Known non-user paths abstain.
-    if (context.trigger !== undefined && context.trigger !== 'user') return;
+  return (event, context, controls = {}) => {
+    // All decision tags are finite constants, never copied from the prompt.
+    const keep = reason => {
+      controls.observe?.({ target: 'selected', reason });
+      return undefined;
+    };
+    if (!event || !context || !agentIdValid(context.agentId)) return keep('no-agent');
+    if (context.trigger !== undefined && context.trigger !== 'user') return keep('non-user');
     if (context.jobId !== undefined || context.inputProvenance !== undefined ||
-        context.turnTainted === true || context.turnTainted === 'unknown') return;
-    if (event.attachments !== undefined &&
-        (!Array.isArray(event.attachments) || event.attachments.length !== 0)) return;
-    if (!isStandaloneFactQuestion(event.prompt)) return;
+        (context.turnTainted !== undefined && context.turnTainted !== false)) return keep('provenance');
+    if (event.attachments !== undefined && (!Array.isArray(event.attachments) ||
+        event.attachments.length !== 0)) return keep('attachments');
+    if (context.modelSelectionLocked === true) return keep('model-locked');
+
+    const task = classifyIntent(event.prompt);
+    if (context.trigger === undefined && !isStandaloneFactQuestion(event.prompt, task)) {
+      return keep('unconfirmed-user');
+    }
+    if (task.intent === 'primary') return keep(task.reason);
     let cfg = hostConfig;
     if (readConfig) {
-      try {
-        cfg = readConfig();
-      } catch {
-        return;
-      }
-      if (!isPlainObject(cfg)) return;
+      try { cfg = readConfig(); } catch { return keep('config-unavailable'); }
+      if (!isPlainObject(cfg)) return keep('config-unavailable');
     }
     const refs = startupRefs ? startupRefs(context.agentId) : resolveAgentModelRefs(cfg, context.agentId);
-    // Manual-model safeguard: route only while the turn is on the configured primary.
-    if (!refs || context.modelProviderId !== refs.primary.provider ||
-        context.modelId !== refs.primary.model) return;
-    if (!allowsWorkspace(context, refs.workspace, cfg, resolveWorkspace)) return;
+    if (!refs) return keep('model-pair');
+    if (context.modelProviderId !== refs.primary.provider || context.modelId !== refs.primary.model) {
+      return keep('model-override');
+    }
+    const workspace = workspacePolicy(context, refs.workspace, cfg, resolveWorkspace, refs);
+    if (workspace === undefined) return keep('project-protected');
+    const project = workspace === 'home' ? undefined : workspace;
+    if (project && project !== controls.permit) {
+      controls.observe?.({ target: 'selected', reason: 'project-consent', project });
+      return;
+    }
+    controls.observe?.({ target: 'utility', ...task, project });
+    if (controls.shadow) return;
+    // The host owns failover and suppresses re-routing of a recovery attempt.
     return {
       providerOverride: refs.utility.provider,
       modelOverride: refs.utility.model,
-      // Recovery for a routed turn returns to the configured primary; host-owned chain
-      // keeps the recovery candidate from being re-routed back to the utility model.
-      fallbacksOverride: [`${refs.primary.provider}/${refs.primary.model}`],
+      fallbacksOverride: [refs.primary.provider + '/' + refs.primary.model],
     };
   };
 }
